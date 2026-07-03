@@ -7,6 +7,9 @@ compatibility_flags = ["nodejs_compat"]
 directory = "./dist"
 not_found_handling = "single-page-application"
 binding = "ASSETS"
+# Sem isto, requisições que casam com um asset são servidas direto pela camada
+# de assets e o worker (que aplica os cabeçalhos de segurança) nunca roda.
+run_worker_first = true
 
 [observability]
 enabled = true
