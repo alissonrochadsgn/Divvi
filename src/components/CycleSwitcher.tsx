@@ -45,7 +45,7 @@ export function CycleSwitcher({ year, month, onChange }: Props) {
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div
             className="absolute left-1/2 top-12 z-50 w-72 -translate-x-1/2 rounded-2xl border border-white/[0.1] p-3 shadow-2xl animate-rise"
-            style={{ background: '#101013' }}
+            style={{ background: 'var(--menu-bg)' }}
           >
             <div className="mb-2 flex items-center justify-between">
               <button className="btn btn-icon hover:bg-white/5" onClick={() => setViewYear(y => y - 1)} aria-label="Ano anterior">‹</button>

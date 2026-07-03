@@ -48,7 +48,7 @@ export function TopBar({ year, month, onChangeCycle, onSignOut, email, displayNa
               <div className="fixed inset-0 z-30" onClick={() => setMenu(false)} />
               <div
                 className="absolute right-0 top-12 z-40 w-60 rounded-2xl border border-white/[0.1] p-2 text-sm shadow-2xl animate-rise"
-                style={{ background: '#101013', backdropFilter: 'blur(12px)' }}
+                style={{ background: 'var(--menu-bg)', backdropFilter: 'blur(12px)' }}
               >
                 <div className="px-3 py-2">
                   <div className="truncate text-sm font-medium">{name}</div>

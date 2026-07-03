@@ -21,7 +21,8 @@ export function divideService(
   );
   const people = activeGrants.length;
   const monthly = service.monthly_cost != null ? Number(service.monthly_cost) : 0;
-  const perPerson = people > 0 ? monthly / people : monthly;
+  // Arredonda a 2 casas (centavos) — mesmo critério da função SQL que gera as cotas.
+  const perPerson = people > 0 ? Math.round((monthly / people) * 100) / 100 : monthly;
   return { service, activeGrants, people, perPerson, monthly };
 }
 

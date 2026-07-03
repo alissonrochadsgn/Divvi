@@ -17,11 +17,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={{ push }}>
       {children}
-      <div className="pointer-events-none fixed bottom-6 left-1/2 z-[100] -translate-x-1/2 flex flex-col gap-2">
+      <div
+        className="pointer-events-none fixed bottom-6 left-1/2 z-[100] -translate-x-1/2 flex flex-col gap-2"
+        role="status"
+        aria-live="polite"
+      >
         {items.map(t => (
           <Glass key={t.id} variant="strong" className="pointer-events-auto animate-rise px-4 py-2.5 text-sm">
             <span className="flex items-center gap-2">
-              <span className={`dot ${t.kind === 'ok' ? 'dot-paid' : 'dot-overdue'}`} />
+              <span className={`dot ${t.kind === 'ok' ? 'dot-paid' : 'dot-overdue'}`} aria-hidden="true" />
               {t.text}
             </span>
           </Glass>

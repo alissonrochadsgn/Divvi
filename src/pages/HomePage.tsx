@@ -12,6 +12,7 @@ import {
   PersonAccessDialog,
 } from '../components/ManageDialogs';
 import { Modal } from '../components/Modal';
+import { PencilIcon, TrashIcon } from '../components/Icons';
 import { PersonProfile } from './PersonProfile';
 import { AccountPage } from './AccountPage';
 import { SettingsPage } from './SettingsPage';
@@ -20,6 +21,7 @@ import { ChargeDialog } from '../components/ChargeDialog';
 import { BulkChargeDialog } from '../components/BulkChargeDialog';
 import type { ChargeInput } from '../lib/charge';
 import { useToast } from '../components/Toast';
+import { useConfirm } from '../components/ConfirmDialog';
 import { usePrefs } from '../lib/prefs';
 import { supabase, fmtBRL, monthNamesPT } from '../lib/supabase';
 import { seedFromSpreadsheet } from '../lib/seed';
@@ -37,9 +39,11 @@ interface Props {
 
 export function HomePage({ user, householdId, onSignOut }: Props) {
   const { push } = useToast();
+  const confirm = useConfirm();
   const { prefs } = usePrefs();
   const route = useRoute();
   const autoPopulatedRef = useRef<Set<string>>(new Set());
+  const cycleReqRef = useRef(0); // invalida respostas antigas ao trocar de mês rápido
   const email = user.email ?? '';
   const displayName = (user.user_metadata?.full_name as string) || email.split('@')[0] || 'Você';
   const now = new Date();
@@ -86,6 +90,7 @@ export function HomePage({ user, householdId, onSignOut }: Props) {
   };
 
   const loadCycle = async () => {
+    const req = ++cycleReqRef.current;
     setLoading(true);
     try {
       let { data: c } = await supabase
@@ -95,22 +100,25 @@ export function HomePage({ user, householdId, onSignOut }: Props) {
         .eq('year', year).eq('month', month)
         .maybeSingle();
       if (!c) {
+        // upsert evita duplicar o ciclo quando duas abas abrem o mesmo mês.
         const ins = await supabase
           .from('cycles')
-          .insert({ household_id: householdId, year, month })
+          .upsert({ household_id: householdId, year, month }, { onConflict: 'household_id,year,month' })
           .select('*')
           .single();
         if (ins.error) throw ins.error;
         c = ins.data;
       }
+      if (req !== cycleReqRef.current) return; // já trocou de mês — descarta
       setCycle(c);
       const sh = await supabase.from('shares').select('*').eq('cycle_id', c.id);
       if (sh.error) throw sh.error;
+      if (req !== cycleReqRef.current) return;
       setShares(sh.data ?? []);
     } catch (e: any) {
-      push(e?.message ?? 'Erro ao carregar ciclo', 'err');
+      if (req === cycleReqRef.current) push(e?.message ?? 'Erro ao carregar ciclo', 'err');
     } finally {
-      setLoading(false);
+      if (req === cycleReqRef.current) setLoading(false);
     }
   };
 
@@ -118,8 +126,10 @@ export function HomePage({ user, householdId, onSignOut }: Props) {
   useEffect(() => { loadCycle(); }, [householdId, year, month]); // eslint-disable-line
 
   const togglePaid = async (s: Share) => {
-    setShares(prev => prev.map(x => x.id === s.id ? { ...x, paid: !x.paid } : x));
-    const { error } = await supabase.from('shares').update({ paid: !s.paid }).eq('id', s.id);
+    const paid = !s.paid;
+    const paid_at = paid ? new Date().toISOString() : null;
+    setShares(prev => prev.map(x => x.id === s.id ? { ...x, paid, paid_at } : x));
+    const { error } = await supabase.from('shares').update({ paid, paid_at }).eq('id', s.id);
     if (error) {
       push(error.message, 'err');
       loadCycle();
@@ -127,7 +137,13 @@ export function HomePage({ user, householdId, onSignOut }: Props) {
   };
 
   const removeShare = async (s: Share) => {
-    if (!confirm('Remover esta cota?')) return;
+    const ok = await confirm({
+      title: 'Remover cota',
+      message: 'A cota sai deste mês, mas a pessoa e o serviço continuam cadastrados.',
+      confirmLabel: 'Remover cota',
+      danger: true,
+    });
+    if (!ok) return;
     setShares(prev => prev.filter(x => x.id !== s.id));
     const { error } = await supabase.from('shares').delete().eq('id', s.id);
     if (error) {
@@ -137,16 +153,28 @@ export function HomePage({ user, householdId, onSignOut }: Props) {
   };
 
   const deleteService = async (svc: Service) => {
-    if (!confirm(`Excluir "${svc.name}"? Todas as cotas vinculadas serao removidas.`)) return;
+    const ok = await confirm({
+      title: `Excluir ${svc.name}`,
+      message: 'Todas as cotas deste serviço — incluindo o histórico de meses anteriores — serão removidas junto. Esta ação não pode ser desfeita.',
+      confirmLabel: 'Excluir serviço',
+      danger: true,
+    });
+    if (!ok) return;
     const { error } = await supabase.from('services').delete().eq('id', svc.id);
     if (error) return push(error.message, 'err');
-    push('Servico excluido');
+    push('Serviço excluído');
     loadBase();
     loadCycle();
   };
 
   const deleteParticipant = async (p: Participant) => {
-    if (!confirm(`Excluir "${p.name}"?`)) return;
+    const ok = await confirm({
+      title: `Excluir ${p.name}`,
+      message: 'Os acessos e todas as cotas desta pessoa — incluindo o histórico — serão removidos. Esta ação não pode ser desfeita.',
+      confirmLabel: 'Excluir pessoa',
+      danger: true,
+    });
+    if (!ok) return;
     const { error } = await supabase.from('participants').delete().eq('id', p.id);
     if (error) return push(error.message, 'err');
     push('Pessoa removida');
@@ -156,7 +184,13 @@ export function HomePage({ user, householdId, onSignOut }: Props) {
   };
 
   const importSeed = async () => {
-    if (!confirm('Isto vai RECRIAR os dados da planilha Devedores (Disney+, HBO Max, Prime Video, 7 pessoas) e gerar as cotas de Janeiro a Abril, todas pagas. Os dados atuais deste espaço serão substituídos. Continuar?')) return;
+    const ok = await confirm({
+      title: 'Importar planilha Devedores',
+      message: 'Isto recria os dados da planilha (Disney+, HBO Max, Prime Video, 7 pessoas) com as cotas de janeiro a abril já pagas. Todos os dados atuais deste espaço serão substituídos.',
+      confirmLabel: 'Substituir e importar',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       const importYear = now.getFullYear();
       const r = await seedFromSpreadsheet(householdId, importYear);
@@ -230,9 +264,15 @@ export function HomePage({ user, householdId, onSignOut }: Props) {
   const markMonthPaid = async () => {
     const unpaid = shares.filter(s => !s.paid);
     if (!unpaid.length) return push('Todas as cotas já estão pagas');
-    if (!confirm(`Marcar todas as ${unpaid.length} cotas em aberto de ${monthNamesPT[month - 1]} como pagas?`)) return;
-    setShares(prev => prev.map(s => ({ ...s, paid: true })));
-    const { error } = await supabase.from('shares').update({ paid: true }).in('id', unpaid.map(s => s.id));
+    const ok = await confirm({
+      title: 'Marcar mês como pago',
+      message: `As ${unpaid.length} cotas em aberto de ${monthNamesPT[month - 1]} serão marcadas como pagas hoje.`,
+      confirmLabel: 'Marcar como pagas',
+    });
+    if (!ok) return;
+    const paid_at = new Date().toISOString();
+    setShares(prev => prev.map(s => s.paid ? s : { ...s, paid: true, paid_at }));
+    const { error } = await supabase.from('shares').update({ paid: true, paid_at }).in('id', unpaid.map(s => s.id));
     if (error) { push(error.message, 'err'); loadCycle(); return; }
     push('Mês quitado');
   };
@@ -379,8 +419,8 @@ export function HomePage({ user, householdId, onSignOut }: Props) {
                 Acessos
               </button>
             )}
-            <button className="btn btn-ghost btn-icon" onClick={() => setPartDialog({ open: true, p })} aria-label="Editar pessoa" title="Editar">⚙</button>
-            <button className="btn btn-ghost btn-icon" onClick={() => deleteParticipant(p)} aria-label="Excluir pessoa" title="Excluir">×</button>
+            <button className="btn btn-ghost btn-icon" onClick={() => setPartDialog({ open: true, p })} aria-label="Editar pessoa" title="Editar"><PencilIcon /></button>
+            <button className="btn btn-ghost btn-icon text-rose-200" onClick={() => deleteParticipant(p)} aria-label="Excluir pessoa" title="Excluir"><TrashIcon /></button>
           </div>
         </div>
       ))}
@@ -452,7 +492,7 @@ export function HomePage({ user, householdId, onSignOut }: Props) {
               <div className="flex shrink-0 items-center gap-1">
                 <button className="btn btn-ghost px-2 py-1 text-xs" disabled={(monthlyByParticipant.get(p.id) ?? 0) <= 0} onClick={() => setChargeFor(p)}>Cobrar</button>
                 <button className="btn btn-ghost px-2 py-1 text-xs" onClick={() => setPersonAccessDialog({ open: true, p })}>Acessos</button>
-                <button className="btn btn-ghost btn-icon" onClick={() => setPartDialog({ open: true, p })} title="Editar">⚙</button>
+                <button className="btn btn-ghost btn-icon" onClick={() => setPartDialog({ open: true, p })} aria-label="Editar pessoa" title="Editar"><PencilIcon /></button>
               </div>
             </Glass>
           ))}

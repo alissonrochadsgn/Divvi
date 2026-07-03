@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { supabase } from './lib/supabase';
 import { AuthPage } from './pages/AuthPage';
 import { HomePage } from './pages/HomePage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { ConfirmProvider } from './components/ConfirmDialog';
 import { ToastProvider, useToast } from './components/Toast';
 import { PrefsProvider } from './lib/prefs';
 import { VaultProvider } from './lib/vault';
@@ -13,6 +16,7 @@ function Inner() {
   const [session, setSession] = useState<Session | null>(null);
   const [householdId, setHouseholdId] = useState<string | null>(null);
   const [bootDone, setBootDone] = useState(false);
+  const [recovery, setRecovery] = useState(false);
   const booted = useRef(false);
 
   useEffect(() => {
@@ -35,8 +39,10 @@ function Inner() {
 
     // Listener primeiro, depois getSession — assim pegamos o evento SIGNED_IN
     // que o SDK dispara quando processa o ?code=... automaticamente.
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       setSession(s);
+      // Link de "esqueci minha senha": abre a tela de nova senha.
+      if (event === 'PASSWORD_RECOVERY') setRecovery(true);
       // Após o exchange completar, limpamos o ?code= da URL (o SDK já o consumiu).
       const u = new URL(window.location.href);
       if (u.searchParams.has('code')) {
@@ -98,6 +104,16 @@ function Inner() {
     );
   }
 
+  if (recovery) {
+    return (
+      <>
+        <div className="ambient-bg" />
+        <div className="ambient-grain" />
+        <ResetPasswordPage onDone={() => setRecovery(false)} />
+      </>
+    );
+  }
+
   if (!householdId) {
     return (
       <>
@@ -121,12 +137,16 @@ function Inner() {
 
 export default function App() {
   return (
-    <PrefsProvider>
-      <VaultProvider>
-        <ToastProvider>
-          <Inner />
-        </ToastProvider>
-      </VaultProvider>
-    </PrefsProvider>
+    <ErrorBoundary>
+      <PrefsProvider>
+        <VaultProvider>
+          <ToastProvider>
+            <ConfirmProvider>
+              <Inner />
+            </ConfirmProvider>
+          </ToastProvider>
+        </VaultProvider>
+      </PrefsProvider>
+    </ErrorBoundary>
   );
 }

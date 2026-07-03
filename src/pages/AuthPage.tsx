@@ -8,13 +8,28 @@ import { useToast } from '../components/Toast';
 
 export function AuthPage() {
   const { push } = useToast();
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [oauthLoading, setOauthLoading] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
 
   const submit = async () => {
+    if (mode === 'forgot') {
+      if (!email) return push('Informe o email da sua conta', 'err');
+      setLoading(true);
+      try {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: window.location.origin,
+        });
+        if (error) throw error;
+        setResetSent(true);
+      } catch (e: any) {
+        push(e?.message ?? 'Erro ao enviar o email', 'err');
+      } finally { setLoading(false); }
+      return;
+    }
     if (!email || !password) return push('Preencha email e senha', 'err');
     setLoading(true);
     try {
@@ -97,44 +112,76 @@ export function AuthPage() {
         <section className="order-1 w-full lg:order-2">
           <Glass variant="strong" className="p-7 animate-rise">
             <h2 className="text-2xl font-semibold tracking-tight">
-              {mode === 'signin' ? 'Entrar no Divvi' : 'Criar sua conta'}
+              {mode === 'signin' ? 'Entrar no Divvi' : mode === 'signup' ? 'Criar sua conta' : 'Recuperar acesso'}
             </h2>
             <p className="mt-1 text-sm text-ink-300">
-              {mode === 'signin' ? 'Bem-vindo de volta 👋' : 'Comece a dividir em segundos.'}
+              {mode === 'signin' ? 'Bem-vindo de volta 👋'
+                : mode === 'signup' ? 'Comece a dividir em segundos.'
+                : 'Informe o email da conta e enviaremos um link para criar uma senha nova.'}
             </p>
 
-            <button className="btn btn-ghost mt-6 w-full" disabled={oauthLoading} onClick={signInWithGoogle}>
-              <GoogleMark />
-              {oauthLoading ? 'Conectando…' : 'Continuar com Google'}
-            </button>
+            {mode !== 'forgot' && (
+              <>
+                <button className="btn btn-ghost mt-6 w-full" disabled={oauthLoading} onClick={signInWithGoogle}>
+                  <GoogleMark />
+                  {oauthLoading ? 'Conectando…' : 'Continuar com Google'}
+                </button>
 
-            <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-[0.18em] text-ink-500">
-              <div className="h-px flex-1 bg-white/[0.08]" />
-              ou com email
-              <div className="h-px flex-1 bg-white/[0.08]" />
-            </div>
+                <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-[0.18em] text-ink-500">
+                  <div className="h-px flex-1 bg-white/[0.08]" />
+                  ou com email
+                  <div className="h-px flex-1 bg-white/[0.08]" />
+                </div>
+              </>
+            )}
 
-            <div className="flex flex-col gap-3">
-              <input
-                className="field" type="email" placeholder="email" autoComplete="email"
-                value={email} onChange={e => setEmail(e.target.value)}
-              />
-              <input
-                className="field" type="password" placeholder="senha (mínimo 6 caracteres)"
-                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                value={password} onChange={e => setPassword(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && submit()}
-              />
-              <button className="btn btn-primary mt-2 sheen" disabled={loading} onClick={submit}>
-                {loading ? '...' : mode === 'signin' ? 'Entrar' : 'Criar conta grátis'}
-              </button>
-            </div>
+            {mode === 'forgot' && resetSent ? (
+              <div className="mt-6 rounded-xl border border-[var(--accent-soft)] bg-[var(--accent-soft)] px-4 py-3 text-sm text-ink-100">
+                Se existir uma conta para <span className="font-medium">{email}</span>, o link de
+                redefinição já está a caminho. Confira também a caixa de spam.
+              </div>
+            ) : (
+              <div className={`flex flex-col gap-3 ${mode === 'forgot' ? 'mt-6' : ''}`}>
+                <input
+                  className="field" type="email" placeholder="email" autoComplete="email"
+                  value={email} onChange={e => setEmail(e.target.value)}
+                  onKeyDown={e => mode === 'forgot' && e.key === 'Enter' && submit()}
+                />
+                {mode !== 'forgot' && (
+                  <input
+                    className="field" type="password" placeholder="senha (mínimo 6 caracteres)"
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    value={password} onChange={e => setPassword(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && submit()}
+                  />
+                )}
+                <button className="btn btn-primary mt-2 sheen" disabled={loading} onClick={submit}>
+                  {loading ? '...'
+                    : mode === 'signin' ? 'Entrar'
+                    : mode === 'signup' ? 'Criar conta grátis'
+                    : 'Enviar link de redefinição'}
+                </button>
+              </div>
+            )}
+
+            {mode === 'signin' && (
+              <div className="mt-3 text-center">
+                <button
+                  className="text-xs text-ink-400 underline-offset-4 hover:text-ink-100 hover:underline"
+                  onClick={() => { setResetSent(false); setMode('forgot'); }}
+                >
+                  Esqueci minha senha
+                </button>
+              </div>
+            )}
 
             <div className="mt-5 text-center text-sm text-ink-400">
-              {mode === 'signin' ? 'Ainda não tem conta? ' : 'Já tem conta? '}
+              {mode === 'signin' ? 'Ainda não tem conta? '
+                : mode === 'signup' ? 'Já tem conta? '
+                : 'Lembrou a senha? '}
               <button
                 className="text-ink-50 underline-offset-4 hover:underline"
-                onClick={() => setMode(mode === 'signin' ? 'signup' : 'signin')}
+                onClick={() => { setResetSent(false); setMode(mode === 'signin' ? 'signup' : 'signin'); }}
               >
                 {mode === 'signin' ? 'Cadastre-se' : 'Entrar'}
               </button>

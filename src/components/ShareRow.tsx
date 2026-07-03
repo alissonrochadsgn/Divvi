@@ -1,5 +1,6 @@
 import { fmtBRL } from '../lib/supabase';
 import { Avatar } from './Avatar';
+import { XIcon } from './Icons';
 import type { Share, Participant } from '../types';
 
 interface Props {
@@ -32,7 +33,7 @@ export function ShareRow({ share, participant, onTogglePaid, onRemove }: Props) 
           aria-label="Remover cota"
           title="Remover"
         >
-          ×
+          <XIcon />
         </button>
       </div>
     </div>

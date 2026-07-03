@@ -3,6 +3,7 @@ import { Glass } from '../components/Glass';
 import { usePrefs, ACCENTS } from '../lib/prefs';
 import { useVault } from '../lib/vault';
 import { useToast } from '../components/Toast';
+import { useConfirm } from '../components/ConfirmDialog';
 
 interface Props {
   onBack: () => void;
@@ -108,7 +109,7 @@ export function SettingsPage({ onBack, onImportSeed, onExport }: Props) {
         <h2 className="text-sm font-medium uppercase tracking-[0.18em] text-ink-300">Sobre</h2>
         <div className="mt-3 text-sm text-ink-300">
           <div className="flex justify-between"><span>Aplicativo</span><span className="text-ink-100">Divvi</span></div>
-          <div className="mt-1.5 flex justify-between"><span>Versão</span><span className="tnum text-ink-100">0.2.0</span></div>
+          <div className="mt-1.5 flex justify-between"><span>Versão</span><span className="tnum text-ink-100">0.3.0</span></div>
           <div className="mt-1.5 flex justify-between"><span>Stack</span><span className="text-ink-100">React · Supabase · Cloudflare</span></div>
         </div>
         <div className="mt-4 flex justify-end">
@@ -122,6 +123,7 @@ export function SettingsPage({ onBack, onImportSeed, onExport }: Props) {
 function VaultSection() {
   const vault = useVault();
   const { push } = useToast();
+  const confirm = useConfirm();
   const [p1, setP1] = useState('');
   const [p2, setP2] = useState('');
   const [busy, setBusy] = useState(false);
@@ -145,8 +147,14 @@ function VaultSection() {
     } finally { setBusy(false); }
   };
 
-  const disable = () => {
-    if (!confirm('Desativar o cofre? As senhas já criptografadas ficarão ilegíveis até reativar com a mesma senha mestra. Continuar?')) return;
+  const disable = async () => {
+    const ok = await confirm({
+      title: 'Desativar o cofre',
+      message: 'As senhas já criptografadas ficarão ilegíveis em todos os dispositivos até você reativar o cofre com a mesma senha mestra.',
+      confirmLabel: 'Desativar cofre',
+      danger: true,
+    });
+    if (!ok) return;
     vault.disable();
     push('Cofre desativado');
   };

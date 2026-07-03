@@ -1,4 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import type { User } from '@supabase/supabase-js';
+import { supabase } from './supabase';
 import {
   deriveKey, encryptString, decryptString, isEncrypted,
   randomBytes, exportKey, importKey,
@@ -7,8 +9,12 @@ import {
 // "Cofre de senhas": a senha mestra nunca é salva; só guardamos o salt e um
 // verificador cifrado para validar a senha. A chave derivada fica em memória
 // (e na sessionStorage do tab, para sobreviver a reloads).
+//
+// O par {salt, verifier} não é secreto e é replicado em user_metadata.vault_meta
+// no Supabase: sem isso, um segundo dispositivo apareceria como "cofre desativado"
+// e uma reativação geraria salt novo — inutilizando todas as senhas já cifradas.
 
-const META_KEY = 'divvi.vault.meta';      // { v, salt, verifier }  (localStorage, não secreto)
+const META_KEY = 'divvi.vault.meta';      // { v, salt, verifier }  (localStorage, cache do remoto)
 const SESSION_KEY = 'divvi.vault.session'; // chave AES exportada     (sessionStorage do tab)
 const VERIFIER_TEXT = 'divvi-vault-ok';
 
@@ -37,6 +43,15 @@ function readMeta(): VaultMeta | null {
   } catch { return null; }
 }
 
+function writeMeta(meta: VaultMeta) {
+  localStorage.setItem(META_KEY, JSON.stringify(meta));
+}
+
+// Replica o meta no Supabase (best-effort: falha de rede não bloqueia o cofre local).
+async function pushRemoteMeta(meta: VaultMeta | null) {
+  try { await supabase.auth.updateUser({ data: { vault_meta: meta } }); } catch { /* ok */ }
+}
+
 export function VaultProvider({ children }: { children: ReactNode }) {
   const [enabled, setEnabled] = useState<boolean>(() => !!readMeta());
   const [key, setKey] = useState<CryptoKey | null>(null);
@@ -49,6 +64,35 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     importKey(raw).then(setKey).catch(() => sessionStorage.removeItem(SESSION_KEY));
   }, [enabled]);
 
+  // Reconcilia o meta local com o replicado em user_metadata quando há sessão.
+  useEffect(() => {
+    const reconcile = (user: User) => {
+      const remote = (user.user_metadata?.vault_meta ?? null) as VaultMeta | null;
+      const local = readMeta();
+      if (remote && !local) {
+        // Cofre configurado em outro dispositivo → adota aqui (fica "bloqueado").
+        writeMeta(remote);
+        setEnabled(true);
+      } else if (local && !remote) {
+        // Cofre criado antes da replicação existir → sobe para o Supabase.
+        pushRemoteMeta(local);
+      } else if (remote && local && (remote.salt !== local.salt || remote.verifier !== local.verifier)) {
+        // Divergência: o remoto é a fonte da verdade (última configuração vence).
+        writeMeta(remote);
+        sessionStorage.removeItem(SESSION_KEY);
+        setKey(null);
+        setEnabled(true);
+      }
+    };
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
+      if (session?.user) reconcile(session.user);
+    });
+    supabase.auth.getSession().then(({ data }) => {
+      if (data.session?.user) reconcile(data.session.user);
+    });
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
   const status: VaultStatus = !enabled ? 'disabled' : key ? 'unlocked' : 'locked';
 
   const persistSession = async (k: CryptoKey) => {
@@ -60,10 +104,11 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     const k = await deriveKey(passphrase, salt);
     const verifier = await encryptString(k, VERIFIER_TEXT);
     const meta: VaultMeta = { v: 1, salt: btoa(String.fromCharCode(...salt)), verifier };
-    localStorage.setItem(META_KEY, JSON.stringify(meta));
+    writeMeta(meta);
     setEnabled(true);
     setKey(k);
     await persistSession(k);
+    await pushRemoteMeta(meta);
   };
 
   const unlock: VaultCtx['unlock'] = async (passphrase) => {
@@ -90,6 +135,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     sessionStorage.removeItem(SESSION_KEY);
     setKey(null);
     setEnabled(false);
+    pushRemoteMeta(null);
   };
 
   const encrypt: VaultCtx['encrypt'] = async (text) => {

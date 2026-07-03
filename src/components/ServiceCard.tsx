@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Glass } from './Glass';
 import { ShareRow } from './ShareRow';
+import { TrashIcon } from './Icons';
 import { StreamingLogo } from './StreamingLogo';
 import { Avatar } from './Avatar';
 import { fmtBRL } from '../lib/supabase';
@@ -126,8 +127,8 @@ export function ServiceCard({
           <button className="btn btn-ghost px-3 py-2 text-xs" onClick={() => onEditService(service)}>
             Editar
           </button>
-          <button className="btn btn-ghost btn-icon" onClick={() => onDeleteService(service)} aria-label="Excluir" title="Excluir">
-            ×
+          <button className="btn btn-ghost btn-icon text-rose-200" onClick={() => onDeleteService(service)} aria-label="Excluir serviço" title="Excluir">
+            <TrashIcon />
           </button>
         </div>
       </div>
